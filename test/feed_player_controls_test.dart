@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:yueshi_player/app/modules/main_video/main_video_controller.dart';
@@ -39,6 +40,11 @@ class FeedPlayer extends Fake implements Player {
     seeks.add(position);
   }
 
+  @override
+  Future<void> setVolume(double volume) async {
+    state = state.copyWith(volume: volume);
+  }
+
   int taps = 0;
   @override
   Future<void> playOrPause() async {
@@ -56,6 +62,73 @@ class FeedController extends MainVideoController {
 }
 
 void main() {
+  testWidgets(
+    'landscape hides, scrubs, adjusts both sides and restores brightness',
+    (tester) async {
+      const channel = MethodChannel('github.com/aaassseee/screen_brightness');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      double brightness = .5;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'getApplicationScreenBrightness':
+            return brightness;
+          case 'setApplicationScreenBrightness':
+            brightness = call.arguments['brightness'] as double;
+          case 'resetApplicationScreenBrightness':
+            brightness = .5;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final controller = FeedController();
+      final player = controller.player;
+      addTearDown(player.stream.rates.close);
+      controller.currentPath.value = '/videos/movie.mp4';
+      player.state = player.state.copyWith(
+        position: const Duration(seconds: 45),
+        volume: 50,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: FeedPlayerControls(controller: controller)),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.byType(Slider), findsNothing);
+      final drag = await tester.startGesture(const Offset(200, 300));
+      await drag.moveBy(const Offset(200, 0));
+      await tester.pump();
+      expect(find.text('1:15 / 2:00'), findsOneWidget);
+      expect(player.seeks, isEmpty);
+      await drag.up();
+      await tester.pump();
+      expect(player.seeks.single, const Duration(seconds: 75));
+      await tester.dragFrom(const Offset(600, 300), const Offset(-400, 0));
+      expect(player.seeks.last, Duration.zero);
+      await tester.dragFrom(const Offset(200, 300), const Offset(0, -150));
+      expect(brightness, .75);
+      expect(player.state.volume, 50);
+      await tester.dragFrom(const Offset(600, 300), const Offset(0, 150));
+      expect(player.state.volume, 25);
+      expect(brightness, .75);
+      await tester.tapAt(const Offset(400, 300));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(player.taps, 0);
+      final slider = await tester.startGesture(
+        tester.getCenter(find.byType(Slider)),
+      );
+      await slider.moveBy(const Offset(80, 0));
+      await tester.pump(const Duration(seconds: 4));
+      expect(find.byType(Slider), findsOneWidget);
+      await slider.up();
+      await tester.pump();
+      expect(player.seeks, hasLength(3));
+      await tester.pumpWidget(const SizedBox());
+      expect(brightness, .5);
+      controller.onClose();
+    },
+  );
+
   for (final size in [
     const Size(390, 844),
     const Size(844, 390),

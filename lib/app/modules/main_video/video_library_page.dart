@@ -61,7 +61,7 @@ class VideoLibraryPage extends StatelessWidget {
         foregroundColor: Colors.white,
         actions: [
           IconButton(
-            tooltip: '选择文件夹',
+            tooltip: '选择本地视频',
             onPressed: controller.requestStoragePermission,
             icon: const Icon(Icons.folder_open),
           ),
@@ -71,7 +71,7 @@ class VideoLibraryPage extends StatelessWidget {
         final files = controller.playlist.toList();
         if (files.isEmpty) {
           return const Center(
-            child: Text('文件夹中没有文件', style: TextStyle(color: Colors.white70)),
+            child: Text('没有可浏览的文件', style: TextStyle(color: Colors.white70)),
           );
         }
         return SingleChildScrollView(

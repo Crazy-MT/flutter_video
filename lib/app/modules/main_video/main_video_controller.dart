@@ -255,7 +255,7 @@ class MainVideoController extends GetxController {
       }
     } catch (e) {
       lLog('MainVideoController.pickFolder error: $e');
-      Utils.showToastMsg('选择文件夹失败: $e');
+      Utils.showToastMsg('选择文件失败: $e');
     }
   }
 

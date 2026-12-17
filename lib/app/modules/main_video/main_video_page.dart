@@ -5,6 +5,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
 
+import 'landscape_gestures.dart';
 import 'main_video_controller.dart';
 import 'playback_speed_controls.dart';
 import 'video_library_page.dart';
@@ -32,7 +33,7 @@ class MainVideoPage extends StatelessWidget {
                           child: FilledButton.icon(
                             onPressed: controller.requestStoragePermission,
                             icon: const Icon(Icons.folder_open),
-                            label: const Text('选择文件夹，浏览视频'),
+                            label: const Text('选择本地视频'),
                           ),
                         )
                       : Video(
@@ -100,6 +101,55 @@ class FeedPlayerControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final player = controller.player;
     final fullscreen = isFullscreen(context);
+    final landscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    Widget withGestures(Widget child) => Stack(
+      fit: StackFit.expand,
+      children: [
+        landscape
+            ? LandscapeGestures(
+                player: player,
+                onLike: controller.addLike,
+                child: child,
+              )
+            : FeedGestures(
+                onTap: player.playOrPause,
+                onLike: controller.addLike,
+                onNext: controller.playNext,
+                onPrevious: controller.playPrev,
+                child: child,
+              ),
+        Center(
+          child: StreamBuilder<bool>(
+            stream: player.stream.buffering,
+            initialData: player.state.buffering,
+            builder: (_, snapshot) => snapshot.data == true
+                ? const IgnorePointer(
+                    child: CircularProgressIndicator(color: Colors.white),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
+        Center(
+          child: StreamBuilder<String>(
+            key: ValueKey(controller.currentPath.value),
+            stream: player.stream.error,
+            builder: (_, snapshot) => snapshot.hasData
+                ? IgnorePointer(
+                    child: Padding(
+                      padding: const EdgeInsets.all(48),
+                      child: Text(
+                        landscape ? '无法播放此文件，请从播放列表切换' : '无法播放此文件，向上滑动切换下一条',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
+      ],
+    );
     return Focus(
       autofocus: true,
       onKeyEvent: (_, event) {
@@ -125,12 +175,8 @@ class FeedPlayerControls extends StatelessWidget {
       child: HoldToSpeed(
         key: ValueKey(controller.currentPath.value),
         player: player,
-        child: FeedGestures(
-          onTap: player.playOrPause,
-          onLike: controller.addLike,
-          onNext: controller.playNext,
-          onPrevious: controller.playPrev,
-          child: Stack(
+        child: withGestures(
+          Stack(
             fit: StackFit.expand,
             children: [
               const IgnorePointer(
@@ -165,35 +211,6 @@ class FeedPlayerControls extends StatelessWidget {
                             color: Colors.white70,
                           ),
                         ),
-                ),
-              ),
-              Center(
-                child: StreamBuilder<bool>(
-                  stream: player.stream.buffering,
-                  initialData: player.state.buffering,
-                  builder: (_, snapshot) => snapshot.data == true
-                      ? const IgnorePointer(
-                          child: CircularProgressIndicator(color: Colors.white),
-                        )
-                      : const SizedBox.shrink(),
-                ),
-              ),
-              Center(
-                child: StreamBuilder<String>(
-                  key: ValueKey(controller.currentPath.value),
-                  stream: player.stream.error,
-                  builder: (_, snapshot) => snapshot.hasData
-                      ? const IgnorePointer(
-                          child: Padding(
-                            padding: EdgeInsets.all(48),
-                            child: Text(
-                              '无法播放此文件，向上滑动切换下一条',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: Colors.white),
-                            ),
-                          ),
-                        )
-                      : const SizedBox.shrink(),
                 ),
               ),
               SafeArea(
@@ -255,7 +272,7 @@ class FeedPlayerControls extends StatelessWidget {
                                       ),
                                       const SizedBox(height: 8),
                                       Text(
-                                        '${controller.currentIndex.value + 1} / ${controller.playlist.length} · 上下滑动切换',
+                                        '${controller.currentIndex.value + 1} / ${controller.playlist.length} · ${landscape ? '左右滑动调进度，左侧亮度，右侧音量' : '上下滑动切换'}',
                                         style: const TextStyle(
                                           color: Colors.white70,
                                           fontSize: 12,
@@ -356,7 +373,7 @@ class FeedPlayerControls extends StatelessWidget {
           children: [
             ListTile(
               leading: const Icon(Icons.folder_open, color: Colors.white),
-              title: const Text('选择文件夹', style: TextStyle(color: Colors.white)),
+              title: const Text('选择本地视频', style: TextStyle(color: Colors.white)),
               onTap: () {
                 Navigator.pop(context);
                 controller.requestStoragePermission();
@@ -398,11 +415,6 @@ class FeedProgress extends StatefulWidget {
 class _FeedProgressState extends State<FeedProgress> {
   double? _scrub;
 
-  String _time(Duration value) {
-    final seconds = value.inSeconds;
-    return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
-  }
-
   @override
   Widget build(BuildContext context) => StreamBuilder<Duration>(
     stream: widget.player.stream.position,
@@ -436,8 +448,9 @@ class _FeedProgressState extends State<FeedProgress> {
                     min: 0,
                     max: max > 0 ? max : 1,
                     value: value,
-                    semanticFormatterCallback: (value) =>
-                        _time(Duration(milliseconds: value.round())),
+                    semanticFormatterCallback: (value) => formatPlaybackTime(
+                      Duration(milliseconds: value.round()),
+                    ),
                     onChanged: max > 0
                         ? (value) => setState(() => _scrub = value)
                         : null,
@@ -473,12 +486,12 @@ class _FeedProgressState extends State<FeedProgress> {
               child: Row(
                 children: [
                   Text(
-                    _time(position),
+                    formatPlaybackTime(position),
                     style: const TextStyle(color: Colors.white70, fontSize: 11),
                   ),
                   const Spacer(),
                   Text(
-                    _time(duration),
+                    formatPlaybackTime(duration),
                     style: const TextStyle(color: Colors.white70, fontSize: 11),
                   ),
                 ],
